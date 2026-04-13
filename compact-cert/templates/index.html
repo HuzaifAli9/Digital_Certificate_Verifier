@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CertVerify — Digital Certificate Verification</title>
+<style>
+/* ── Google Font ────────────────────────────────────────────────────────── */
+@import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap');
+
+/* ── Variables ──────────────────────────────────────────────────────────── */
+:root{
+  --bg:        #050509;
+  --bg-card:   #0b0b18;
+  --bg-card2:  #0f0f20;
+  --cyan:      #00f5ff;
+  --cyan-dim:  rgba(0,245,255,.15);
+  --green:     #00ff9f;
+  --green-dim: rgba(0,255,159,.12);
+  --red:       #ff003c;
+  --red-dim:   rgba(255,0,60,.15);
+  --purple:    #9d00ff;
+  --amber:     #ffaa00;
+  --text:      #a8c0d0;
+  --text-bright:#ddeeff;
+  --border:    rgba(0,245,255,.2);
+  --glow-c:    0 0 8px #00f5ff, 0 0 20px rgba(0,245,255,.4);
+  --glow-g:    0 0 8px #00ff9f, 0 0 20px rgba(0,255,159,.4);
+  --glow-r:    0 0 8px #ff003c, 0 0 20px rgba(255,0,60,.4);
+  --font-mono: 'Share Tech Mono', monospace;
+  --font-hud:  'Orbitron', monospace;
+}
+
+/* ── Reset ──────────────────────────────────────────────────────────────── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+
+body{
+  font-family:var(--font-mono);
+  background:var(--bg);
+  color:var(--text);
+  min-height:100vh;
+  line-height:1.6;
+  overflow-x:hidden;
+}
+
+/* ── Scanline Overlay ───────────────────────────────────────────────────── */
+body::before{
+  content:'';
+  position:fixed; inset:0; z-index:9999;
+  background:repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0,0,0,.08) 2px,
+    rgba(0,0,0,.08) 4px
+  );
+  pointer-events:none;
+}
+
+/* ── Background Grid ────────────────────────────────────────────────────── */
+body::after{
+  content:'';
+  position:fixed; inset:0; z-index:0;
+  background-image:
+    linear-gradient(rgba(0,245,255,.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,245,255,.04) 1px, transparent 1px);
+  background-size:40px 40px;
+  pointer-events:none;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────────── */
+.site-header{
+  position:relative; z-index:10;
+  text-align:center;
+  padding:56px 24px 44px;
+  border-bottom:1px solid var(--border);
+  background:linear-gradient(180deg, rgba(0,245,255,.04) 0%, transparent 100%);
+  overflow:hidden;
+}
+
+/* Corner brackets */
+.site-header::before,.site-header::after{
+  content:'';
+  position:absolute;
+  width:60px; height:60px;
+  border-color:var(--cyan);
+  border-style:solid;
+  opacity:.5;
+}
+.site-header::before{ top:16px; left:24px; border-width:2px 0 0 2px; }
+.site-header::after { bottom:16px; right:24px; border-width:0 2px 2px 0; }
+
+.header-icon{
+  font-size:3.2rem;
+  margin-bottom:14px;
+  filter:drop-shadow(0 0 12px var(--cyan));
+  animation:pulse-icon 2.5s ease-in-out infinite;
+}
+@keyframes pulse-icon{
+  0%,100%{filter:drop-shadow(0 0 10px var(--cyan))}
+  50%    {filter:drop-shadow(0 0 24px var(--cyan)) drop-shadow(0 0 40px rgba(0,245,255,.5))}
+}
+
+.site-header h1{
+  font-family:var(--font-hud);
+  font-size:clamp(1.2rem,3.5vw,2.2rem);
+  font-weight:900;
+  letter-spacing:.08em;
+  color:var(--cyan);
+  text-shadow:var(--glow-c);
+  animation:glitch 6s infinite;
+  margin-bottom:10px;
+}
+
+@keyframes glitch{
+  0%,95%,100%{text-shadow:var(--glow-c); transform:translate(0)}
+  96%{text-shadow:-2px 0 var(--red), 2px 0 var(--green); transform:translate(-2px,1px)}
+  97%{text-shadow:2px 0 var(--red),-2px 0 var(--green); transform:translate(2px,-1px)}
+  98%{text-shadow:var(--glow-c); transform:translate(0)}
+}
+
+.subtitle{
+  font-size:.9rem;
+  color:var(--text);
+  letter-spacing:.05em;
+}
+.subtitle::before{ content:'[ '; color:var(--cyan); }
+.subtitle::after { content:' ]'; color:var(--cyan); }
+
+/* ── Status Bar ─────────────────────────────────────────────────────────── */
+.status-bar{
+  display:flex; align-items:center; justify-content:center; gap:24px;
+  padding:10px 24px;
+  background:rgba(0,245,255,.04);
+  border-bottom:1px solid var(--border);
+  font-size:.78rem; letter-spacing:.06em;
+  position:relative; z-index:10;
+  flex-wrap:wrap;
+}
+.stat-dot{
+  display:inline-block; width:8px; height:8px;
+  border-radius:50%; margin-right:6px;
+  animation:blink 1.4s step-end infinite;
+}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}
+.stat-green{ background:var(--green); box-shadow:0 0 6px var(--green); }
+.stat-cyan { background:var(--cyan);  box-shadow:0 0 6px var(--cyan); }
+.stat-amber{ background:var(--amber); box-shadow:0 0 6px var(--amber); animation-delay:.6s }
+
+/* ── Main ───────────────────────────────────────────────────────────────── */
+.main-container{
+  max-width:900px; margin:36px auto 130px;
+  padding:0 20px; position:relative; z-index:10;
+}
+
+/* ── Cyber Card ─────────────────────────────────────────────────────────── */
+.card{
+  background:var(--bg-card);
+  border:1px solid var(--border);
+  border-radius:4px;
+  padding:28px 30px;
+  margin-bottom:24px;
+  position:relative;
+  transition:border-color .3s, box-shadow .3s;
+}
+.card:hover{
+  border-color:rgba(0,245,255,.5);
+  box-shadow:0 0 20px rgba(0,245,255,.08), inset 0 0 20px rgba(0,245,255,.03);
+}
+
+/* Corner brackets on cards */
+.card::before,.card::after{
+  content:'';
+  position:absolute;
+  width:16px; height:16px;
+  border-color:var(--cyan);
+  border-style:solid;
+  opacity:.7;
+}
+.card::before{ top:-1px; left:-1px; border-width:2px 0 0 2px; border-radius:4px 0 0 0; }
+.card::after { bottom:-1px; right:-1px; border-width:0 2px 2px 0; border-radius:0 0 4px 0; }
+
+.card-label{
+  font-family:var(--font-hud);
+  font-size:.65rem;
+  letter-spacing:.12em;
+  color:var(--cyan);
+  margin-bottom:16px;
+  opacity:.8;
+}
+.card h2{
+  font-family:var(--font-hud);
+  font-size:1.05rem;
+  font-weight:700;
+  color:var(--text-bright);
+  margin-bottom:6px;
+  letter-spacing:.05em;
+}
+.card-desc{font-size:.85rem; color:var(--text); margin-bottom:20px; opacity:.8}
+
+/* ── Tabs ───────────────────────────────────────────────────────────────── */
+.tab-bar{
+  display:flex; gap:0;
+  margin-bottom:24px;
+  border:1px solid var(--border);
+  border-radius:4px;
+  overflow:hidden;
+}
+.tab-btn{
+  flex:1; padding:13px 20px; border:none; cursor:pointer;
+  font-family:var(--font-hud); font-size:.78rem; font-weight:700;
+  letter-spacing:.1em;
+  color:var(--text); background:var(--bg-card);
+  transition:all .25s;
+  border-right:1px solid var(--border);
+  position:relative;
+}
+.tab-btn:last-child{ border-right:none; }
+.tab-btn:hover{ color:var(--cyan); background:var(--cyan-dim); }
+.tab-btn.active{
+  color:var(--bg);
+  background:var(--cyan);
+  text-shadow:none;
+}
+.tab-btn.active::after{
+  content:'';
+  position:absolute;
+  bottom:0; left:0; right:0; height:2px;
+  background:var(--cyan);
+  box-shadow:var(--glow-c);
+}
+.tab-panel{display:none}
+.tab-panel.active{display:block; animation:fadeIn .3s ease}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+
+/* ── Form ───────────────────────────────────────────────────────────────── */
+.form-grid{display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:22px}
+@media(max-width:600px){.form-grid{grid-template-columns:1fr}}
+.form-group{display:flex; flex-direction:column; gap:6px}
+
+label{
+  font-size:.75rem; font-weight:400; letter-spacing:.08em;
+  color:var(--cyan); text-transform:uppercase;
+}
+.opt{ color:var(--text); opacity:.6; text-transform:none; letter-spacing:0; font-size:.7rem; }
+
+input[type=text],input[type=date],textarea{
+  padding:10px 14px;
+  background:rgba(0,245,255,.04);
+  border:1px solid rgba(0,245,255,.2);
+  border-radius:3px;
+  color:var(--text-bright);
+  font-family:var(--font-mono);
+  font-size:.9rem;
+  transition:border-color .25s, box-shadow .25s, background .25s;
+  resize:vertical;
+}
+input::placeholder,textarea::placeholder{color:rgba(168,192,208,.35); font-size:.85rem}
+input:focus,textarea:focus{
+  outline:none;
+  border-color:var(--cyan);
+  background:rgba(0,245,255,.08);
+  box-shadow:var(--glow-c), inset 0 0 10px rgba(0,245,255,.05);
+}
+
+/* ── Verify Button ──────────────────────────────────────────────────────── */
+.verify-btn{
+  display:inline-flex; align-items:center; gap:10px;
+  padding:12px 32px;
+  background:transparent;
+  border:1px solid var(--cyan);
+  border-radius:3px;
+  color:var(--cyan);
+  font-family:var(--font-hud);
+  font-size:.82rem;
+  font-weight:700;
+  letter-spacing:.12em;
+  cursor:pointer;
+  position:relative;
+  overflow:hidden;
+  transition:all .3s;
+  text-transform:uppercase;
+}
+.verify-btn::before{
+  content:'';
+  position:absolute; inset:0;
+  background:var(--cyan);
+  transform:scaleX(0);
+  transform-origin:left;
+  transition:transform .3s ease;
+  z-index:0;
+}
+.verify-btn:hover::before{ transform:scaleX(1); }
+.verify-btn:hover{ color:var(--bg); box-shadow:var(--glow-c); }
+.verify-btn span{ position:relative; z-index:1; }
+
+.upload-btn{
+  display:inline-flex; align-items:center; gap:8px;
+  padding:12px 24px;
+  background:transparent;
+  border:1px dashed rgba(0,245,255,.35);
+  border-radius:3px;
+  color:var(--text);
+  font-family:var(--font-mono);
+  font-size:.88rem;
+  cursor:pointer;
+  transition:all .25s;
+}
+.upload-btn:hover{ border-color:var(--cyan); color:var(--cyan); }
+.bulk-actions{ display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-top:18px; }
+
+/* ── Result Card ────────────────────────────────────────────────────────── */
+.result-card{
+  border-radius:4px; padding:28px 30px; margin-bottom:24px;
+  animation:pop .4s cubic-bezier(.34,1.4,.64,1) both;
+  position:relative;
+}
+@keyframes pop{from{opacity:0;transform:scale(.95) translateY(10px)}to{opacity:1;transform:scale(1)}}
+
+.result-card.valid{
+  background:linear-gradient(135deg, var(--green-dim), rgba(0,255,159,.05));
+  border:1px solid rgba(0,255,159,.4);
+  box-shadow:var(--glow-g), inset 0 0 30px rgba(0,255,159,.05);
+}
+.result-card.invalid{
+  background:linear-gradient(135deg, var(--red-dim), rgba(255,0,60,.05));
+  border:1px solid rgba(255,0,60,.4);
+  box-shadow:var(--glow-r), inset 0 0 30px rgba(255,0,60,.05);
+}
+.result-card.hidden{display:none}
+
+.result-title{
+  font-family:var(--font-hud);
+  font-size:1.15rem; font-weight:700;
+  margin-bottom:20px; letter-spacing:.05em;
+}
+.result-card.valid   .result-title{ color:var(--green); text-shadow:var(--glow-g); }
+.result-card.invalid .result-title{ color:var(--red);   text-shadow:var(--glow-r); }
+
+.result-grid{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+@media(max-width:600px){.result-grid{grid-template-columns:1fr}}
+.result-field label{
+  font-size:.68rem; text-transform:uppercase; letter-spacing:.1em;
+  color:var(--cyan); opacity:.7; margin-bottom:3px;
+}
+.result-field p{
+  font-size:.95rem; font-weight:400;
+  color:var(--text-bright); font-family:var(--font-mono);
+}
+
+/* ── Bulk Table ─────────────────────────────────────────────────────────── */
+.bulk-summary{ display:flex; gap:14px; margin-bottom:18px; flex-wrap:wrap; }
+.s-pill{
+  padding:5px 16px; border-radius:2px;
+  font-family:var(--font-hud); font-size:.72rem;
+  font-weight:700; letter-spacing:.08em;
+}
+.s-total  { background:var(--cyan-dim); border:1px solid rgba(0,245,255,.3); color:var(--cyan); }
+.s-valid  { background:var(--green-dim);border:1px solid rgba(0,255,159,.3); color:var(--green); }
+.s-invalid{ background:var(--red-dim);  border:1px solid rgba(255,0,60,.3);  color:var(--red); }
+
+.table-wrapper{ overflow-x:auto; }
+table{ width:100%; border-collapse:collapse; font-size:.88rem; }
+th{
+  background:rgba(0,245,255,.08);
+  color:var(--cyan);
+  font-family:var(--font-hud);
+  font-size:.7rem; letter-spacing:.1em;
+  padding:12px 16px; text-align:left;
+  border-bottom:1px solid rgba(0,245,255,.2);
+}
+td{
+  padding:12px 16px;
+  border-bottom:1px solid rgba(0,245,255,.07);
+  color:var(--text);
+  font-family:var(--font-mono);
+}
+tr:last-child td{ border-bottom:none }
+tr:hover td{ background:rgba(0,245,255,.04); }
+td code{
+  color:var(--cyan); font-family:var(--font-mono);
+  background:rgba(0,245,255,.08);
+  padding:2px 8px; border-radius:2px;
+  border:1px solid rgba(0,245,255,.15);
+}
+.badge{
+  display:inline-block; padding:3px 12px; border-radius:2px;
+  font-family:var(--font-hud); font-size:.68rem; letter-spacing:.08em;
+  font-weight:700; text-transform:uppercase;
+}
+.badge-v{ background:var(--green-dim); border:1px solid rgba(0,255,159,.3); color:var(--green); }
+.badge-i{ background:var(--red-dim);   border:1px solid rgba(255,0,60,.3);  color:var(--red); }
+
+/* ── Guide Sidebar ──────────────────────────────────────────────────────── */
+.overlay{
+  position:fixed; inset:0;
+  background:rgba(0,0,0,.75);
+  backdrop-filter:blur(4px);
+  z-index:300;
+  opacity:0; pointer-events:none; transition:opacity .3s;
+}
+.overlay.active{ opacity:1; pointer-events:all; }
+
+.guide-sidebar{
+  position:fixed; left:-420px; top:0; width:400px; height:100%;
+  background:var(--bg-card);
+  border-right:1px solid var(--border);
+  box-shadow:4px 0 40px rgba(0,245,255,.1);
+  z-index:400; padding:28px 24px; overflow-y:auto;
+  transition:left .35s cubic-bezier(.4,0,.2,1);
+}
+.guide-sidebar.open{ left:0; }
+.guide-sidebar h2{
+  font-family:var(--font-hud); font-size:1.1rem;
+  color:var(--cyan); text-shadow:var(--glow-c);
+  letter-spacing:.1em; margin-bottom:24px;
+}
+.g-section{ margin-bottom:24px; padding-bottom:20px; border-bottom:1px solid rgba(0,245,255,.1); }
+.g-section:last-child{ border-bottom:none; }
+.g-section h3{
+  font-family:var(--font-hud); font-size:.82rem;
+  color:var(--text-bright); letter-spacing:.08em;
+  margin-bottom:10px;
+}
+.g-section p,.g-section li{ font-size:.85rem; color:var(--text); line-height:1.7; }
+.g-section ol,.g-section ul{ padding-left:18px; margin-top:6px; }
+.g-section li{ margin-bottom:4px; }
+.g-section code{
+  color:var(--cyan); background:rgba(0,245,255,.1);
+  padding:1px 6px; border-radius:2px;
+  font-family:var(--font-mono); font-size:.85rem;
+  border:1px solid rgba(0,245,255,.2);
+}
+.tag{ display:inline-block; padding:2px 10px; border-radius:2px; font-size:.75rem; font-weight:700; }
+.tv{ background:var(--green-dim); color:var(--green); border:1px solid rgba(0,255,159,.3); }
+.ti{ background:var(--red-dim);   color:var(--red);   border:1px solid rgba(255,0,60,.3); }
+
+.close-btn{
+  display:block; margin-left:auto; margin-bottom:20px;
+  padding:7px 18px;
+  background:transparent; border:1px solid rgba(255,0,60,.4);
+  border-radius:3px; color:var(--red);
+  font-family:var(--font-hud); font-size:.72rem; letter-spacing:.1em;
+  cursor:pointer; transition:all .25s;
+}
+.close-btn:hover{ background:var(--red-dim); box-shadow:var(--glow-r); }
+
+/* ── Floating Guide Button ──────────────────────────────────────────────── */
+.float-guide{
+  position:fixed; left:0; top:50%;
+  transform:translateY(-50%) rotate(-90deg) translateX(-50%);
+  transform-origin:left center;
+  background:var(--bg-card);
+  border:1px solid var(--border);
+  border-top:none;
+  color:var(--cyan);
+  padding:10px 20px; border-radius:0 0 6px 6px;
+  font-family:var(--font-hud); font-size:.72rem; letter-spacing:.12em;
+  cursor:pointer; z-index:100;
+  transition:all .25s; white-space:nowrap;
+  text-transform:uppercase;
+}
+.float-guide:hover{
+  background:var(--cyan-dim);
+  box-shadow:var(--glow-c);
+  color:var(--cyan);
+}
+
+/* ── AI Popup ───────────────────────────────────────────────────────────── */
+.float-ai{
+  position:fixed; bottom:28px; right:28px;
+  background:var(--bg-card);
+  border:1px solid rgba(157,0,255,.5);
+  color:var(--purple);
+  padding:14px 24px; border-radius:3px;
+  font-family:var(--font-hud); font-size:.78rem; letter-spacing:.1em;
+  cursor:pointer; z-index:200;
+  box-shadow:0 0 14px rgba(157,0,255,.3);
+  transition:all .3s;
+  text-transform:uppercase;
+  animation:pulse-ai 3s ease-in-out infinite;
+}
+@keyframes pulse-ai{
+  0%,100%{box-shadow:0 0 14px rgba(157,0,255,.3)}
+  50%    {box-shadow:0 0 28px rgba(157,0,255,.6), 0 0 50px rgba(157,0,255,.2)}
+}
+.float-ai:hover{
+  background:rgba(157,0,255,.15);
+  color:#bf40ff;
+  box-shadow:0 0 30px rgba(157,0,255,.6);
+}
+
+.ai-popup{
+  position:fixed; bottom:86px; right:28px; width:340px;
+  background:var(--bg-card);
+  border:1px solid rgba(157,0,255,.4);
+  border-radius:4px;
+  box-shadow:0 0 30px rgba(157,0,255,.2);
+  z-index:200;
+  display:flex; flex-direction:column; overflow:hidden;
+  animation:popIn .3s cubic-bezier(.34,1.4,.64,1);
+}
+@keyframes popIn{from{opacity:0;transform:scale(.9) translateY(16px)}to{opacity:1;transform:scale(1)}}
+.ai-popup.hidden{display:none}
+
+.ai-header{
+  display:flex; justify-content:space-between; align-items:center;
+  padding:13px 16px;
+  background:rgba(157,0,255,.12);
+  border-bottom:1px solid rgba(157,0,255,.3);
+  font-family:var(--font-hud); font-size:.78rem; letter-spacing:.1em;
+  color:#bf40ff;
+}
+.ai-header button{
+  background:none; border:none; color:rgba(157,0,255,.7);
+  font-size:1rem; cursor:pointer; transition:color .2s;
+}
+.ai-header button:hover{ color:var(--red); }
+
+.ai-messages{
+  flex:1; padding:14px; overflow-y:auto;
+  display:flex; flex-direction:column; gap:10px;
+  max-height:270px;
+  background:rgba(0,0,0,.3);
+}
+.ai-msg{
+  padding:10px 14px; border-radius:3px;
+  font-size:.84rem; line-height:1.55; max-width:92%;
+  animation:msgIn .2s ease;
+}
+@keyframes msgIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+.ai-msg.bot{
+  background:var(--bg-card2);
+  border:1px solid rgba(0,245,255,.15);
+  color:var(--text); align-self:flex-start;
+  border-bottom-left-radius:1px;
+}
+.ai-msg.user{
+  background:rgba(157,0,255,.15);
+  border:1px solid rgba(157,0,255,.3);
+  color:#d080ff; align-self:flex-end;
+  border-bottom-right-radius:1px;
+}
+
+.ai-input-row{
+  display:flex; gap:8px; padding:12px;
+  border-top:1px solid rgba(157,0,255,.2);
+  background:var(--bg-card);
+}
+.ai-input-row input{
+  flex:1; padding:9px 12px;
+  background:rgba(157,0,255,.08);
+  border:1px solid rgba(157,0,255,.3);
+  border-radius:3px; color:var(--text-bright);
+  font-family:var(--font-mono); font-size:.86rem;
+  transition:border-color .25s;
+}
+.ai-input-row input:focus{ outline:none; border-color:var(--purple); }
+.ai-input-row input::placeholder{ color:rgba(157,0,255,.4); }
+.ai-input-row button{
+  padding:9px 16px;
+  background:rgba(157,0,255,.2);
+  border:1px solid rgba(157,0,255,.5);
+  border-radius:3px; color:#bf40ff;
+  font-family:var(--font-hud); font-size:.72rem; letter-spacing:.08em;
+  cursor:pointer; transition:all .2s; text-transform:uppercase;
+}
+.ai-input-row button:hover{ background:rgba(157,0,255,.4); box-shadow:0 0 10px rgba(157,0,255,.4); }
+
+/* ── Utilities ──────────────────────────────────────────────────────────── */
+.hidden{display:none!important}
+.mt-s{ margin-top:10px; }
+
+/* ── Scrollbar ──────────────────────────────────────────────────────────── */
+::-webkit-scrollbar{ width:6px; }
+::-webkit-scrollbar-track{ background:var(--bg); }
+::-webkit-scrollbar-thumb{ background:rgba(0,245,255,.3); border-radius:3px; }
+::-webkit-scrollbar-thumb:hover{ background:rgba(0,245,255,.6); }
+</style>
+</head>
+<body>
+
+<!-- ── Guide Overlay + Sidebar ─────────────────────────────────────────── -->
+<div id="overlay" class="overlay" onclick="closeGuide()"></div>
+<div id="guide" class="guide-sidebar">
+  <button class="close-btn" onclick="closeGuide()">[ ✕ CLOSE ]</button>
+  <h2>// USER GUIDE</h2>
+
+  <div class="g-section">
+    <h3>SYSTEM OVERVIEW</h3>
+    <p>CertVerify is a real-time digital certificate authentication system. Enter a certificate ID to instantly check if it is registered in the secure database.</p>
+  </div>
+  <div class="g-section">
+    <h3>HOW TO VERIFY</h3>
+    <ol>
+      <li>Select the <strong>SINGLE VERIFICATION</strong> tab.</li>
+      <li>Enter the Certificate ID (e.g. <code>BB-1001</code>).</li>
+      <li>Hit <strong>VERIFY NOW</strong>.</li>
+      <li>Result card renders instantly below.</li>
+    </ol>
+    <p style="margin-top:8px">For multiple IDs, use the <strong>BULK VERIFICATION</strong> tab.</p>
+  </div>
+  <div class="g-section">
+    <h3>VALID CERTIFICATE</h3>
+    <p>A <span class="tag tv">VALID</span> response confirms the ID exists in the secure registry. Full certificate details are displayed.</p>
+  </div>
+  <div class="g-section">
+    <h3>INVALID CERTIFICATE</h3>
+    <p>An <span class="tag ti">INVALID</span> response means the ID was not found. The certificate may be fake, expired, or the ID was entered incorrectly.</p>
+  </div>
+  <div class="g-section">
+    <h3>SAMPLE IDs</h3>
+    <ul>
+      <li><code>BB-1001</code> — valid</li>
+      <li><code>BB-1003</code> — valid</li>
+      <li><code>BB-1007</code> — valid</li>
+      <li><code>BB-9999</code> — invalid</li>
+    </ul>
+  </div>
+</div>
+
+<button class="float-guide" onclick="openGuide()">&#9607; USER GUIDE</button>
+
+<!-- ── Header ──────────────────────────────────────────────────────────── -->
+<header class="site-header">
+  <div class="header-icon">🛡</div>
+  <h1>CERTVERIFY SYSTEM</h1>
+  <p class="subtitle">Digital Certificate Authentication Protocol v2.4</p>
+</header>
+
+<!-- ── Status Bar ─────────────────────────────────────────────────────── -->
+<div class="status-bar">
+  <span><span class="stat-dot stat-green"></span>DATABASE: ONLINE</span>
+  <span><span class="stat-dot stat-cyan"></span>ENCRYPTION: AES-256</span>
+  <span><span class="stat-dot stat-amber"></span>RECORDS: 8 LOADED</span>
+</div>
+
+<!-- ── Main ───────────────────────────────────────────────────────────── -->
+<main class="main-container">
+
+  <div class="tab-bar">
+    <button class="tab-btn active" onclick="switchTab('single',this)">[ 🔍 SINGLE VERIFICATION ]</button>
+    <button class="tab-btn"        onclick="switchTab('bulk',this)"  >[ 📂 BULK VERIFICATION ]</button>
+  </div>
+
+  <!-- ── Single Tab ─────────────────────────────────────────────────── -->
+  <div id="tab-single" class="tab-panel active">
+    <div class="card">
+      <div class="card-label">// MODULE_01 — CERTIFICATE LOOKUP</div>
+      <h2>SINGLE VERIFICATION</h2>
+      <p class="card-desc">Enter certificate credentials below to authenticate against the secure registry.</p>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Certificate ID <span style="color:var(--red)">*</span></label>
+          <input type="text" id="cert-id" placeholder="BB-XXXX" />
+        </div>
+        <div class="form-group">
+          <label>Student Name <span class="opt">(optional)</span></label>
+          <input type="text" id="s-name" placeholder="e.g. Alice Johnson" />
+        </div>
+        <div class="form-group">
+          <label>Course <span class="opt">(optional)</span></label>
+          <input type="text" id="s-course" placeholder="e.g. Bachelor of CS" />
+        </div>
+        <div class="form-group">
+          <label>Institute <span class="opt">(optional)</span></label>
+          <input type="text" id="s-inst" placeholder="e.g. MIT" />
+        </div>
+        <div class="form-group">
+          <label>Issue Date <span class="opt">(optional)</span></label>
+          <input type="date" id="s-date" />
+        </div>
+      </div>
+      <button class="verify-btn" id="single-btn" onclick="verifySingle()">
+        <span>&#9654; VERIFY NOW</span>
+      </button>
+    </div>
+    <div id="single-result" class="result-card hidden"></div>
+  </div>
+
+  <!-- ── Bulk Tab ───────────────────────────────────────────────────── -->
+  <div id="tab-bulk" class="tab-panel">
+    <div class="card">
+      <div class="card-label">// MODULE_02 — BATCH AUTHENTICATION</div>
+      <h2>BULK VERIFICATION</h2>
+      <p class="card-desc">Paste Certificate IDs one per line, or upload a .txt file for batch processing.</p>
+      <div class="form-group">
+        <label>Certificate IDs — One Per Line</label>
+        <textarea id="bulk-ids" rows="6" placeholder="BB-1001&#10;BB-1002&#10;BB-1003"></textarea>
+      </div>
+      <div class="bulk-actions">
+        <label class="upload-btn">
+          &#8679; UPLOAD .TXT FILE
+          <input type="file" accept=".txt" onchange="loadFile(event)" hidden />
+        </label>
+        <button class="verify-btn" id="bulk-btn" onclick="verifyBulk()">
+          <span>&#9654; VERIFY ALL</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="bulk-result" class="hidden">
+      <div class="card">
+        <div class="card-label">// SCAN RESULTS</div>
+        <h2 style="margin-bottom:16px">VERIFICATION REPORT</h2>
+        <div id="bulk-summary" class="bulk-summary"></div>
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr><th>#</th><th>CERT ID</th><th>STATUS</th><th>STUDENT NAME</th><th>COURSE</th></tr>
+            </thead>
+            <tbody id="bulk-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<!-- ── AI Chat ─────────────────────────────────────────────────────────── -->
+<div id="ai-popup" class="ai-popup hidden">
+  <div class="ai-header">
+    <span>&#9670; AI ASSISTANT v1.0</span>
+    <button onclick="toggleAI()">✕</button>
+  </div>
+  <div id="ai-msgs" class="ai-messages">
+    <div class="ai-msg bot">&#9654; System online. Ask me anything about certificate verification.</div>
+  </div>
+  <div class="ai-input-row">
+    <input type="text" id="ai-in" placeholder="Enter query..." onkeydown="if(event.key==='Enter')sendAI()" />
+    <button onclick="sendAI()">SEND</button>
+  </div>
+</div>
+<button class="float-ai" onclick="toggleAI()">&#9670; ASK AI</button>
+
+<!-- ── JavaScript ──────────────────────────────────────────────────────── -->
+<script>
+function switchTab(name,btn){
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('tab-'+name).classList.add('active');
+}
+function openGuide() { document.getElementById('guide').classList.add('open'); document.getElementById('overlay').classList.add('active'); document.body.style.overflow='hidden'; }
+function closeGuide(){ document.getElementById('guide').classList.remove('open'); document.getElementById('overlay').classList.remove('active'); document.body.style.overflow=''; }
+function toggleAI()  { document.getElementById('ai-popup').classList.toggle('hidden'); }
+
+function sendAI(){
+  const inp=document.getElementById('ai-in'), txt=inp.value.trim(); if(!txt) return;
+  addMsg(txt,'user'); inp.value='';
+  setTimeout(()=>addMsg(aiReply(txt),'bot'),500);
+}
+function addMsg(text,role){
+  const box=document.getElementById('ai-msgs');
+  const d=document.createElement('div'); d.className='ai-msg '+role; d.textContent=text;
+  box.appendChild(d); box.scrollTop=box.scrollHeight;
+}
+function aiReply(msg){
+  const m=msg.toLowerCase();
+  if(m.includes('hello')||m.includes('hi')) return '> Connection established. I can assist with verification queries, valid/invalid status explanations, and bulk processing. State your query.';
+  if(m.includes('verify')||m.includes('how')||m.includes('check')) return '> VERIFY PROTOCOL:\n1. Single tab → input Certificate ID (format: BB-XXXX)\n2. Execute VERIFY NOW\n3. System returns authentication result instantly.';
+  if(m.includes('valid')&&!m.includes('invalid')) return '> VALID STATUS: Certificate ID confirmed in secure registry. Full record returned — student name, course, institute, issue date.';
+  if(m.includes('invalid')||m.includes('fake')||m.includes('not found')) return '> INVALID STATUS: Certificate ID not found in registry. Possible causes: counterfeit document, expired record, or incorrect ID entered.';
+  if(m.includes('bulk')||m.includes('multiple')||m.includes('batch')) return '> BULK MODE: Switch to BULK VERIFICATION tab. Paste IDs (one per line) or upload .txt file. System processes all IDs simultaneously and generates full report.';
+  if(m.includes('sample')||m.includes('example')||m.includes('test')) return '> SAMPLE IDs:\n[VALID]   BB-1001\n[VALID]   BB-1003\n[VALID]   BB-1007\n[INVALID] BB-9999';
+  return '> Query not recognized. Try: "how to verify", "what is valid", "bulk verification", or "show sample IDs".';
+}
+
+async function verifySingle(){
+  const certId=document.getElementById('cert-id').value.trim();
+  const res=document.getElementById('single-result');
+  if(!certId){ showErr(res,'[ ERROR ] Certificate ID is required.'); return; }
+  const btn=document.getElementById('single-btn');
+  btn.querySelector('span').textContent='⟳ SCANNING...'; btn.style.opacity='.6'; btn.style.pointerEvents='none';
+  try{
+    const r=await fetch('/verify/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({certificate_id:certId})});
+    const d=await r.json();
+    if(d.valid){
+      const c=d.certificate;
+      res.className='result-card valid';
+      res.innerHTML=`<div class="result-title">&#10003;&#10003; CERTIFICATE AUTHENTICATED</div>
+        <div class="result-grid">
+          <div class="result-field"><label>Certificate ID</label><p>${c.certificate_id}</p></div>
+          <div class="result-field"><label>Student Name</label><p>${c.student_name}</p></div>
+          <div class="result-field"><label>Course</label><p>${c.course}</p></div>
+          <div class="result-field"><label>Institute</label><p>${c.institute}</p></div>
+          <div class="result-field"><label>Issue Date</label><p>${c.issue_date}</p></div>
+        </div>`;
+    } else {
+      res.className='result-card invalid';
+      res.innerHTML=`<div class="result-title">&#9888; AUTHENTICATION FAILED</div><p style="color:var(--text)">${d.message||'Record not found in the secure registry.'}</p>`;
+    }
+  } catch(e){ showErr(res,'[ NETWORK ERROR ] Connection failed. Retry.'); }
+  finally{ btn.querySelector('span').textContent='&#9654; VERIFY NOW'; btn.style.opacity=''; btn.style.pointerEvents=''; }
+}
+
+function loadFile(e){
+  const f=e.target.files[0]; if(!f) return;
+  const reader=new FileReader();
+  reader.onload=ev=>{ document.getElementById('bulk-ids').value=ev.target.result; };
+  reader.readAsText(f);
+}
+async function verifyBulk(){
+  const ids=document.getElementById('bulk-ids').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  const res=document.getElementById('bulk-result');
+  if(!ids.length){ alert('No IDs entered.'); return; }
+  const btn=document.getElementById('bulk-btn');
+  btn.querySelector('span').textContent='⟳ PROCESSING...'; btn.style.opacity='.6'; btn.style.pointerEvents='none';
+  try{
+    const r=await fetch('/bulk-verify/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});
+    const d=await r.json();
+    renderBulk(d.results); res.classList.remove('hidden');
+  } catch(e){ alert('Network error.'); }
+  finally{ btn.querySelector('span').textContent='&#9654; VERIFY ALL'; btn.style.opacity=''; btn.style.pointerEvents=''; }
+}
+function renderBulk(results){
+  const v=results.filter(r=>r.valid).length, iv=results.length-v;
+  document.getElementById('bulk-summary').innerHTML=`
+    <span class="s-pill s-total">TOTAL: ${results.length}</span>
+    <span class="s-pill s-valid">&#10003; VALID: ${v}</span>
+    <span class="s-pill s-invalid">&#9888; INVALID: ${iv}</span>`;
+  document.getElementById('bulk-body').innerHTML=results.map((r,i)=>`<tr>
+    <td style="color:var(--cyan);opacity:.6">${String(i+1).padStart(2,'0')}</td>
+    <td><code>${r.id}</code></td>
+    <td><span class="badge ${r.valid?'badge-v':'badge-i'}">${r.valid?'VALID':'INVALID'}</span></td>
+    <td>${r.student_name}</td>
+    <td>${r.course}</td>
+  </tr>`).join('');
+}
+function showErr(el,msg){
+  el.className='result-card invalid';
+  el.innerHTML=`<div class="result-title">&#9888; SYSTEM ERROR</div><p style="color:var(--text)">${msg}</p>`;
+}
+</script>
+</body>
+</html>
